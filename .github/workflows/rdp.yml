@@ -1,0 +1,29 @@
+name: Start Windows RDP
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Set RDP password & enable RDP
+        shell: pwsh
+        run: |
+          $pass = ConvertTo-SecureString "${{ secrets.RDP_PASSWORD }}" -AsPlainText -Force
+          New-LocalUser -Name "runneradmin" -Password $pass -FullName "Runner Admin" -Description "RDP User"
+          Add-LocalGroupMember -Group "Administrators" -Member "runneradmin"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Install & start ngrok TCP tunnel
+        shell: pwsh
+        env:
+          NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: |
+          choco install ngrok -y --no-progress
+          ngrok config add-authtoken $env:NGROK_AUTHTOKEN
+          Start-Process ngrok -ArgumentList "tcp 3389 --log=stdout" -RedirectStandardOutput "$env:RUNNER_TEMP\ngrok.log"
+          Start-Sleep -Seconds 5
+          Get-Content "$env:RUNNER_TEMP\ngrok.log"
